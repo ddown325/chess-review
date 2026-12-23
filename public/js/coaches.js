@@ -1,9 +1,17 @@
 // coaches.js — the coach roster and each one's voice.
-// These are impressions of the personalities you know from chess.com's game
-// review, done with the browser's speech engine — not the actual people.
-// All the actual commentary is generated live by coachbrain.js out of the
-// engine's own numbers; this file just decides WHO is talking and how they
-// sound.
+// These are impressions of well-known chess personalities, done with the
+// browser's speech engine — not the actual people, not their actual audio.
+//
+// Each persona now has three layers:
+//   pools    — the everyday commentary, keyed by move grade
+//   hype     — the big moments (sacrifices, brilliants, mates, "smack the
+//               queen"), where the voice actually shouts
+//   enemy    — lines about the OPPONENT as a person, fed by the opponent
+//               model (name, habits, clock, form)
+//
+// All commentary is still assembled live by coachbrain.js from the
+// engine's numbers plus the net's read of the moment; this file only
+// decides who is talking and how they sound.
 
 const store = {
   get() { return localStorage.getItem('cr-coach-id') || 'levy'; },
@@ -44,25 +52,27 @@ const PERSONAS = {
     tagline: 'loud, sarcastic, secretly rooting for you',
     initials: 'LR',
     colors: ['#7ac943', '#2e6b1e'],
-    rate: 1.12,
-    pitch: 1.0,
+    rate: 1.14,
+    pitch: 1.02,
     engineName: 'the robot',
     voiceHints: [
-      /google us english/i, /daniel|david|alex|fred|guy|james/i, /male/i, /english/i,
+      /google us english/i, /daniel|david|alex|fred|guy|james|aaron/i, /male/i, /english/i,
     ],
-    greeting: (g) => {
-      const who = g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'this one';
+    greeting: (g, opp) => {
+      const who = opp && opp.profile ? opp.profile.name
+        : (g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'this one');
+      const elo = opp && opp.profile && opp.profile.elo ? `, rated ${opp.profile.elo}` : '';
       return pick([
-        `Levy here. Let's look at your game against ${who}. Press next, and no matter what happens, remember: I'm legally obligated to judge you.`,
-        `Levy Rozman, in the building. We've got a game against ${who} to review. Hit next and let's see what kind of chess we played today. Spoiler: it's rarely what we hoped.`,
-        `Alright, game against ${who}. Press next and we go through it together. If you blunder, we blunder as a family.`,
+        `Levy here. We're going through your game against ${who}${elo}. Press next, and remember: I'm legally obligated to judge you.`,
+        `Levy Rozman, in the building. Today's victim: your game against ${who}. Hit next. If you blunder, we blunder as a family.`,
+        `Alright. You, ${who}, sixty-ish squares. Press next and let's see what kind of chess we played today. Spoiler: it's rarely what we hoped.`,
       ], 'levy-greet', (g && g.moves ? g.moves.length : 0));
     },
     pools: {
       brilliant: [
         `WAIT. Wait wait wait. That actually works. A real sacrifice, on purpose, and it works. I need to sit down.`,
-        `STOP the presses. That's a gorgeous sacrifice. Frame it, put it on the fridge, tell your friends it was a "book move".`,
-        `Giving material away ON PURPOSE. Look at you! That's brilliant, that's a thumbnail move, that's art.`,
+        `STOP the presses. That's a gorgeous sacrifice. Frame it, put it on the fridge, tell your friends it was a book move.`,
+        `Giving material away ON PURPOSE. Look at you! That's a thumbnail move. That's art.`,
         `Oh my god. That's a sacrifice the robot itself had to double-check. Absolutely stunning. You're basically me for one move.`,
       ],
       great: [
@@ -136,6 +146,47 @@ const PERSONAS = {
       ],
       opener: [`Okay so,`, `Look —`, `Listen.`, `Alright,`, `So here's the thing:`, `Attention everyone:`],
     },
+    hype: {
+      // the loud moments — the net's excitement output decides when these fire
+      queenSac: [
+        `OH OH OH. HE SACRIFICES THE QUEEEEEN! THE QUEEN! The most powerful piece on the board, and you just... gave her up. On purpose. I'm emotional.`,
+        `NO WAY. THE QUEEN SAC! Oh my god. If this works, you're putting the game on your resume.`,
+      ],
+      rookSac: [
+        `HE SACRIFICES THE ROOOOOK! THE ENTIRE ROOK! That's a whole tower! That's real estate! And for WHAT? For this. For beauty.`,
+        `THE ROOK SAC! Oh my god, the rook. Do you know how many points that is? Do you KNOW? Apparently not, and I LOVE it.`,
+      ],
+      pieceSac: [
+        `A SACRIFICE! An actual, deliberate sacrifice! This is the content I'm here for!`,
+      ],
+      brilliant: [
+        `THAT IS BRILLIANT! That's the double exclamation point! I can't believe I get paid to watch this. Wait — I don't. Even better.`,
+      ],
+      mateSoon: [
+        `And now it's mate soon! It's RIGHT THERE! Don't look away, don't blink, watch how it's done!`,
+      ],
+      smackQueen: [
+        `OH OH OH, HE SMACKS THE QUEEN! SMACKED! The queen just got sent to the shadow realm!`,
+        `HE TAKES THE QUEEN! TAKES IT! Oh oh oh, that is NASTY!`,
+      ],
+      hanging: [
+        `And their stuff is just... floating. Unprotected. Like it WANTS to be taken.`,
+      ],
+    },
+    enemy: {
+      // fed by the opponent model — the coach talks about them like a person
+      intro: (o) => `${o.profile.name} — that's who we're up against. `,
+      sloppy: (o) => `And honestly? ${o.profile.name} is generous. Hands out chances like candy. You just have to be there to catch them.`,
+      tight: (o) => `${o.profile.name} isn't giving much away today. Fine. We'll take it the long way.`,
+      aggressive: (o) => `${o.profile.name} plays like every piece owes them money. Watch for grabs — they can't help themselves.`,
+      passive: (o) => `${o.profile.name} is sitting back today. Patient. That means you get to set the pace.`,
+      clock: (o) => `Look at their clock. LOOK at it. The clock is playing our game for us. Beautiful.`,
+      tilting: (o) => `${o.profile.name} is falling apart right now. This is when you press. You press and you don't let up.`,
+      fades: (o) => `Pattern with ${o.profile.name}: starts fine, fades late. The longer this goes, the more the board belongs to you.`,
+      blunderedNow: (o) => `And ${o.profile.name} just cracked. Right there. That's the moment we'll point at later.`,
+      goodMove: (o) => `Say what you want, that was a good move by ${o.profile.name}. Credit where it's due.`,
+      trappedYou: (o) => `${o.profile.name} set that up. That wasn't luck — that was a trap with your name on it.`,
+    },
     ambient: {
       captureBig: (p) => `Taking the ${p}. Always a good feeling, my guy.`,
       castle: () => `Castling. Boring, correct, the way chess is supposed to work.`,
@@ -164,17 +215,19 @@ const PERSONAS = {
     tagline: 'the speedrun teacher, one habit at a time',
     initials: 'DN',
     colors: ['#4f9cf0', '#1e3a6e'],
-    rate: 0.97,
-    pitch: 0.9,
+    rate: 1.0,
+    pitch: 0.92,
     engineName: 'the engine',
     voiceHints: [
-      /daniel|david|alex|james|guy|male/i, /google us english/i, /english/i,
+      /daniel|david|alex|james|guy|aaron|male/i, /google us english/i, /english/i,
     ],
-    greeting: (g) => {
-      const who = g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent';
+    greeting: (g, opp) => {
+      const who = opp && opp.profile ? opp.profile.name
+        : (g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent');
+      const elo = opp && opp.profile && opp.profile.elo ? `, rated ${opp.profile.elo}` : '';
       return pick([
-        `Daniel Naroditsky here. Let's go through this game against ${who} move by move — there's a lot to learn from it. Press next and we'll build some good habits.`,
-        `Welcome to the review, my friend. Game against ${who}. We'll take it slow, understand every critical moment, and come out the other side a stronger player.`,
+        `Daniel Naroditsky here. Game against ${who}${elo}. We'll go move by move — there's a lot to learn from it. Press next and we'll build some good habits.`,
+        `Welcome to the review, my friend. A game against ${who}. We'll take it slow, understand every critical moment, and come out the other side a stronger player.`,
       ], 'danya-greet', (g && g.moves ? g.moves.length : 0));
     },
     pools: {
@@ -240,6 +293,42 @@ const PERSONAS = {
       ],
       opener: [`Now,`, `Okay, look at this.`, `Let's slow down here.`, `Very interesting:`, `Alright,`],
     },
+    hype: {
+      queenSac: [
+        `Oh, look at this. A QUEEN sacrifice. My friend, do you understand what you just did? That's the kind of move we build whole lessons around.`,
+      ],
+      rookSac: [
+        `A rook sac! Voluntary! That is advanced chess right there. When it works, it's not a sacrifice — it's an investment.`,
+      ],
+      pieceSac: [
+        `A deliberate sacrifice, and a sound one. This is real calculation, not hope. Take a moment to appreciate it.`,
+      ],
+      brilliant: [
+        `Brilliant. That's the technical term, and for once it's also the human one.`,
+      ],
+      mateSoon: [
+        `And now the mate is coming. Watch the technique — clean, forced, no shortcuts.`,
+      ],
+      smackQueen: [
+        `And the queen goes. Just like that. The most valuable piece, traded off the board by force.`,
+      ],
+      hanging: [
+        `Notice: their pieces are loose. Undefined. In my speedruns I call these 'gift positions' — the level of the opponent decides whether they see it.`,
+      ],
+    },
+    enemy: {
+      intro: (o) => `Today's opponent: ${o.profile.name}. `,
+      sloppy: (o) => `${o.profile.name} plays loose. That's not an insult, it's information — loose players hand you tactics for free, if you're patient enough to wait.`,
+      tight: (o) => `${o.profile.name} is disciplined today. Against tidy players you don't get gifts — you earn everything with small advantages.`,
+      aggressive: (o) => `${o.profile.name} is an aggressive player. Which means: expect contact. Pieces will come at you. Every check and capture needs a second look.`,
+      passive: (o) => `${o.profile.name} is playing passively. That's a style, not a weakness — but it does mean the initiative is there for whoever takes it.`,
+      clock: (o) => `Their clock is running down. In time trouble, aggressive players get MORE dangerous, not less. Stay accurate.`,
+      tilting: (o) => `${o.profile.name} is crumbling. This is the phase we talk about in every speedrun: press your advantage, but press it carefully.`,
+      fades: (o) => `${o.profile.name} tends to fade as the game goes on. Keep the position complicated and let the late game do the work.`,
+      blunderedNow: (o) => `There it is — ${o.profile.name} cracks. Write this moment down, because this is the kind of chance that decides games.`,
+      goodMove: (o) => `That was well played by ${o.profile.name}. You'll face moves like this — respect them, then out-calculate them.`,
+      trappedYou: (o) => `${o.profile.name} set that trap deliberately. Learn the pattern, because you'll see it again at every rating.`,
+    },
     ambient: {
       captureBig: (p) => `Taking the ${p}. Material is material, my friend.`,
       castle: () => `Castling — king safety first. That's the guiding principle, and it never goes out of style.`,
@@ -265,15 +354,16 @@ const PERSONAS = {
     tagline: 'kind heart, sharp eyes, zero mercy for hanging queens',
     initials: 'AR',
     colors: ['#f2789f', '#a03d63'],
-    rate: 1.03,
-    pitch: 1.14,
+    rate: 1.06,
+    pitch: 1.16,
     engineName: 'the engine',
     voiceHints: [
-      /female|woman|samantha|zira|aria|libby|jenny|karen|serena|nicky|sonia|sonia|monica|joanna/i,
+      /female|woman|samantha|zira|aria|libby|jenny|karen|serena|nicky|sonia|monica|joanna/i,
       /google uk english female/i, /google us english/i, /english/i,
     ],
-    greeting: (g) => {
-      const who = g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent';
+    greeting: (g, opp) => {
+      const who = opp && opp.profile ? opp.profile.name
+        : (g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent');
       return pick([
         `Hello my darlings! I'm so excited to review this game against ${who} with you. Press next, and let's see what we played.`,
         `Hello my darlings! A game against ${who}, a cup of something warm, and a review. That's a good plan. Let's press next.`,
@@ -340,6 +430,42 @@ const PERSONAS = {
       interject: [`Darling,`, `Look at this:`, `Oh,`, `Ahh,`, `My friend,`, `Come on,`],
       opener: [`Okay,`, `Right,`, `So:`, `Let's see,`],
     },
+    hype: {
+      queenSac: [
+        `OH MY GOD. THE QUEEN SACRIFICE! The queen! Darling, do you have any idea how brave that is? I'm clutching my pearls!`,
+      ],
+      rookSac: [
+        `THE ROOK GOES! An entire rook, offered up! I can't watch... I have to watch. It's beautiful.`,
+      ],
+      pieceSac: [
+        `A sacrifice! A real one! Darling, this is the chess that makes people fall in love with the game.`,
+      ],
+      brilliant: [
+        `BRILLIANT! That's the official word and it's also MY word. Frame this position. Put it on the wall.`,
+      ],
+      mateSoon: [
+        `And now mate is coming! Stay with me, darlings — watch how it's finished. Elegant, I promise.`,
+      ],
+      smackQueen: [
+        `THE QUEEN FALLS! Oh, that's brutal. That's SO brutal. I love it.`,
+      ],
+      hanging: [
+        `Their pieces are just sitting there, undefended. That's not a position, that's a buffet.`,
+      ],
+    },
+    enemy: {
+      intro: (o) => `We're playing ${o.profile.name} today. `,
+      sloppy: (o) => `${o.profile.name} is a bit generous with chances. Sweet of them. We'll be polite and take every single one.`,
+      tight: (o) => `${o.profile.name} keeps things tidy. Fine — we like a challenge, don't we darlings?`,
+      aggressive: (o) => `${o.profile.name} comes at you. Every check will matter, so let's keep an eye on the king together.`,
+      passive: (o) => `${o.profile.name} is waiting for us to make the running. Alright — we'll come to them, on our terms.`,
+      clock: (o) => `Their clock! Look at that. Patience is a virtue, darlings, and it's about to pay the bills.`,
+      tilting: (o) => `${o.profile.name} is coming apart. Stay classy, stay precise — that's how you finish these.`,
+      fades: (o) => `${o.profile.name} fades in the long run. So let's make it a long run, shall we?`,
+      blunderedNow: (o) => `Ahh, ${o.profile.name} just gave us something. We accept with gratitude and no mercy.`,
+      goodMove: (o) => `That was a nice move by ${o.profile.name}, I'll give them that. We answer with something nicer.`,
+      trappedYou: (o) => `${o.profile.name} wove that little web. Clever! Not nice, but clever.`,
+    },
     ambient: {
       captureBig: (p) => `Taking the ${p} — well spotted, that's clean.`,
       castle: () => `Castling. Tucking the king in safely. Lovely.`,
@@ -365,17 +491,19 @@ const PERSONAS = {
     tagline: 'deadpan, honest, mildly amused by everything',
     initials: 'MC',
     colors: ['#6db3f2', '#23415e'],
-    rate: 0.87,
+    rate: 0.9,
     pitch: 0.8,
     engineName: 'the engine',
     voiceHints: [
-      /george|ryan|arthur|daniel|david|guy|male|james/i,
+      /george|ryan|arthur|daniel|david|guy|aaron|male|james/i,
       /google uk english male/i, /google uk english/i, /english/i,
     ],
-    greeting: (g) => {
-      const who = g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent';
+    greeting: (g, opp) => {
+      const who = opp && opp.profile ? opp.profile.name
+        : (g && g.black && g.white ? (g.userColor === 'w' ? g.black.name : g.white.name) : 'your opponent');
+      const elo = opp && opp.profile && opp.profile.elo ? ` (${opp.profile.elo})` : '';
       return pick([
-        `Alright. Let's look at your game against ${who}. I'll be honest with you — I'm always honest, it's a problem.`,
+        `Alright. Let's look at your game against ${who}${elo}. I'll be honest with you — I'm always honest, it's a problem.`,
         `${who}, then. Fine. Press next and we'll see what you did. I've seen worse. I've also seen much, much better.`,
         `Okay. A game. Against ${who}. Let's review it, and I'll try to keep the sighing to a minimum.`,
       ], 'magnus-greet', (g && g.moves ? g.moves.length : 0));
@@ -445,6 +573,42 @@ const PERSONAS = {
       interject: [`Honestly?`, `It's fine.`, `Anyway.`, `Sure.`, `I mean,`, `Look,`, `Alright.`],
       opener: [`Hmm.`, `Okay.`, `Alright,`, `So,`, `Right.`],
     },
+    hype: {
+      queenSac: [
+        `A queen sacrifice. Voluntarily. I'd tell you to be careful, but clearly caution left some time ago. It works, so it's genius. This time.`,
+      ],
+      rookSac: [
+        `The rook. Just... given away. Okay. I've seen worse ideas at the top level, which says more about the top level than about you.`,
+      ],
+      pieceSac: [
+        `A sound sacrifice. I'd have calculated it a bit longer, then played the same move. Fine.`,
+      ],
+      brilliant: [
+        `Brilliant. Genuinely. I don't hand that word out, so take it while it's available.`,
+      ],
+      mateSoon: [
+        `Mate incoming. Technique time. Watch quietly — this is the boring part that wins games.`,
+      ],
+      smackQueen: [
+        `The queen goes. Just like that. Devastating, in a low-key sort of way.`,
+      ],
+      hanging: [
+        `Their pieces are loose. In my experience, loose pieces drop off. Usually at the worst possible moment. For them.`,
+      ],
+    },
+    enemy: {
+      intro: (o) => `${o.profile.name}. Alright. `,
+      sloppy: (o) => `${o.profile.name} is leaking moves. At some point that becomes a pattern, and patterns become points. For us.`,
+      tight: (o) => `${o.profile.name} doesn't give much away. Annoying. We'll grind instead.`,
+      aggressive: (o) => `${o.profile.name} plays sharply. Fine. Sharp play cuts both ways.`,
+      passive: (o) => `${o.profile.name} is waiting. Waiting is a strategy. It's just not a very good one against someone paying attention.`,
+      clock: (o) => `Their clock is worse than their position, which takes some doing. We'll take both.`,
+      tilting: (o) => `${o.profile.name} is unravelling. When someone unravels, stay calm and hand them more rope.`,
+      fades: (o) => `${o.profile.name} fades late. So we keep the game alive and let nature take its course.`,
+      blunderedNow: (o) => `And there it is. ${o.profile.name} returns the favor. In chess we call this parity. Politely.`,
+      goodMove: (o) => `Good move by ${o.profile.name}, I'll admit it. Grudgingly.`,
+      trappedYou: (o) => `${o.profile.name} planned that. Which is more than I expected, so — credit.`,
+    },
     ambient: {
       captureBig: (p) => `The ${p} is off the board. Good. One less thing to worry about.`,
       castle: () => `Castling. The bare minimum of king safety. Good.`,
@@ -495,7 +659,7 @@ export function voiceParams() {
   const p = PERSONAS[currentId];
   return { rate: p.rate, pitch: p.pitch, hints: p.voiceHints };
 }
-export function greeting(game) { return PERSONAS[currentId].greeting(game); }
+export function greeting(game, opp) { return PERSONAS[currentId].greeting(game, opp); }
 export function summaryLine(you, opp, oppName, info) {
   return PERSONAS[currentId].summary(Math.round(you), Math.round(opp), oppName, info || {});
 }

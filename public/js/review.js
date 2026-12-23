@@ -15,6 +15,9 @@ import {
   greeting as coachGreeting, setCoachId, getCoachId, getPersona, COACHES, voiceParams,
 } from './coaches.js';
 import { comment as coachComment, summary as coachSummary } from './coachbrain.js';
+import { NNCoach } from './nncoach.js';
+import { OpponentModel } from './opponent.js';
+import { hype } from './hype.js';
 
 const $ = (id) => document.getElementById(id);
 const PIMG = (color, type) => `pieces/${color}${type.toUpperCase()}.svg`;
@@ -81,6 +84,8 @@ export class ReviewController {
     });
 
     this.orientation = game.userColor || 'w';
+    this.nn = null;            // reasoning net, built after analysis
+    this.oppModel = null;      // opponent model, built after analysis
     this._wireUi();
     this._renderHead();
     this._renderMoveList();
@@ -173,13 +178,14 @@ export class ReviewController {
       ['chkCoach', 'change', (e) => {
         this.coach = e.target.checked;
         localStorage.setItem('cr-coach', this.coach ? '1' : '0');
-        if (this.coach) this._coachSay(coachGreeting(this.game));
+        if (this.coach) this._coachSay(coachGreeting(this.game, this.oppModel));
         else { try { window.speechSynthesis.cancel(); } catch {} }
       }],
       ['chkSound', 'change', (e) => {
         sound.set(e.target.checked);
         if (sound.enabled) sound.move();
       }],
+      ['chkHype', 'change', (e) => hype.set(e.target.checked)],
       ['chkTopArrows', 'change', (e) => { this.showTopArrows = e.target.checked; this._updateBestArrow(); }],
     ];
     for (const [id, ev, fn] of this._handlers) on(id, ev, fn);
@@ -190,6 +196,8 @@ export class ReviewController {
     if (chkCoach) chkCoach.checked = this.coach;
     const chkSound = $('chkSound');
     if (chkSound) chkSound.checked = sound.enabled;
+    const chkHype = $('chkHype');
+    if (chkHype) chkHype.checked = hype.enabled;
     try { if ('speechSynthesis' in window) window.speechSynthesis.getVoices(); } catch {}
 
     this._keyHandler = (e) => this._key(e);
@@ -245,13 +253,13 @@ export class ReviewController {
         this._closeCoachMenu();
         this._buildCoachMenu();
         this._paintCoachBarChrome();
-        if (this.coach) this._coachSay(coachGreeting(this.game));
+        if (this.coach) this._coachSay(coachGreeting(this.game, this.oppModel));
       });
       menu.appendChild(row);
     }
     const note = document.createElement('p');
     note.className = 'coach-menu-note';
-    note.textContent = 'Impressions by your browser\u2019s speech engine \u2014 not the real people.';
+    note.textContent = 'Impressions done in your browser — not the real people, not their audio.';
     menu.appendChild(note);
 
     btn.addEventListener('click', (e) => {
@@ -357,8 +365,18 @@ export class ReviewController {
 
     if (opts.coach && n > 0) {
       const line = this._coachForPly(n - 1);
-      if (line) this._coachSay(line);
+      if (line) this._coachSay(line, { hyped: this._isHypeMove(n - 1) });
+      this._hypeFor(n - 1);
     }
+  }
+
+  /** does this move deserve the loud voice + crowd? (net's call) */
+  _isHypeMove(j) {
+    const ctx = this.nn ? this.nn.at(j) : null;
+    if (!ctx) return false;
+    if (ctx.excitement < 0.6) return false;
+    const c = this.cls[j];
+    return !!c && ['brilliant', 'great', 'best'].includes(c.cls);
   }
 
   /* ---------------- animated navigation (forward AND backward) ---------------- */
@@ -698,7 +716,7 @@ export class ReviewController {
     if (c && c.cls !== 'none' && c.cls !== 'good' && c.cls !== 'excellent') {
       const meta = CLS_META[c.cls];
       badge.style.display = 'grid';
-      badge.textContent = clsBadgeGlyph(c.cls, mv);
+      badge.textContent = clsBadgeGlyph(c.cls);
       badge.style.background = meta.color;
       badge.style.color = meta.fg || '#fff';
       badge.style.fontSize = badge.textContent.length > 1 ? '7px' : '10px';
@@ -1309,18 +1327,19 @@ export class ReviewController {
     this._toastT = setTimeout(() => t.classList.remove('show'), ms);
   }
 
-  _coachSay(text) {
+  _coachSay(text, opts = {}) {
     const bar = $('coachBar');
     const txt = $('coachText');
     if (bar && txt) {
       txt.textContent = text;
       bar.hidden = false;
+      bar.classList.toggle('hyped', !!opts.hyped);
       this._paintCoachBarChrome();
     }
-    this._speak(text);
+    this._speak(text, opts);
   }
 
-  _speak(text) {
+  _speak(text, opts = {}) {
     if (!this.coach || !text || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -1336,8 +1355,15 @@ export class ReviewController {
       }
       if (!v) v = vs.find(x => en(x) && /google|natural|neural|premium|enhanced/i.test(x.name)) || vs.find(en);
       if (v) u.voice = v;
-      u.rate = vp.rate;
-      u.pitch = vp.pitch;
+      // hyped delivery: faster, higher, louder — like the chess.com hype voice
+      if (opts.hyped) {
+        u.rate = Math.min(1.45, vp.rate * 1.18);
+        u.pitch = Math.min(2, vp.pitch * 1.22);
+        u.volume = 1;
+      } else {
+        u.rate = vp.rate;
+        u.pitch = vp.pitch;
+      }
       const bar = $('coachBar');
       u.onstart = () => bar?.classList.add('speaking');
       const off = () => bar?.classList.remove('speaking');
@@ -1401,6 +1427,44 @@ export class ReviewController {
       if (prev != null) clockSpent = Math.max(0, prev - clk[j]);
     }
     const streak = this._streaksUpTo(j, mv.color);
+
+    // --- new layers: the net's read + the opponent model + raw hype flags ---
+    const nn = this.nn ? this.nn.at(j) : null;
+    const opp = this.oppModel;
+
+    // what did this move give away on purpose (sac), from the board
+    let sacPiece = null;
+    let sacValue = 0;
+    const evAfter = g.evals[j + 1];
+    if (evAfter && evAfter.pv && evAfter.pv.length && c && (c.cls === 'brilliant' || (c.bestUci && c.bestUci === mv.uci))) {
+      const board = g.positions[j + 1] ? parseFen(g.positions[j + 1].fen) : null;
+      if (board) {
+        const to = evAfter.pv[0].slice(2, 4);
+        const target = board[to];
+        if (target && target.color === mv.color) {
+          const givenBack = VAL[target.type] - (mv.captured ? VAL[mv.captured] : 0);
+          if (givenBack >= 2) { sacPiece = target.type; sacValue = givenBack; }
+        }
+      }
+    }
+
+    // the queen-smack flag: this move captured the enemy QUEEN
+    const capturedQueen = mv.captured === 'q' && !!nn && nn.excitement >= 0.55;
+
+    // mate soon: after this move the engine sees a forced mate for the mover
+    const mateSoon = !!(evAfter && evAfter.mateMover != null && evAfter.mateMover > 0 && c && ['best', 'excellent', 'brilliant', 'great'].includes(c.cls));
+
+    // their stuff hanging: after YOUR move, the opponent's best reply can grab a big piece
+    let theirStuffHanging = false;
+    if (evAfter && evAfter.pv && evAfter.pv.length && mv.color === (g.userColor || 'w')) {
+      const board = g.positions[j + 1] ? parseFen(g.positions[j + 1].fen) : null;
+      if (board) {
+        const to = evAfter.pv[0].slice(2, 4);
+        const tgt = board[to];
+        if (tgt && tgt.color !== mv.color && VAL[tgt.type] >= 5) theirStuffHanging = true;
+      }
+    }
+
     return {
       j,
       san: mv.san,
@@ -1423,6 +1487,16 @@ export class ReviewController {
       book: this._bookEntryFor(j),
       streakGoods: streak.goods,
       streakBads: streak.bads,
+      // new layers
+      nn,
+      opp,
+      gameUserColor: g.userColor,
+      oppPrevCls: j >= 1 ? (this.cls[j - 1] ? this.cls[j - 1].cls : null) : null,
+      sacPiece,
+      sacValue,
+      mateSoon,
+      capturedQueen,
+      theirStuffHanging,
     };
   }
 
@@ -1430,10 +1504,30 @@ export class ReviewController {
     const mv = this.game.moves[j];
     if (!mv) return null;
     try {
-      // the brain reads the engine's numbers for this move and composes
-      // a fresh line in the current coach's voice — nothing canned
+      // the brain reads the engine's numbers, the net's read of the moment
+      // and the opponent model — and composes a fresh line in the coach's
+      // voice. Nothing canned.
       return coachComment(this._coachContext(j), getPersona());
     } catch { return null; }
+  }
+
+  /** fire the hype audio for a big moment, matching what the line says */
+  _hypeFor(j) {
+    const mv = this.game.moves[j];
+    const c = this.cls[j] || null;
+    if (!mv) return;
+    const ctx = this._coachContext(j);
+    if (!ctx) return;
+    const nn = ctx.nn;
+    const exc = nn ? nn.excitement : 0;
+    try {
+      if (mv.san.endsWith('#')) { hype.mate(); return; }
+      if (ctx.capturedQueen && exc >= 0.55) { hype.ohOhOh(); return; }
+      if (ctx.sacPiece === 'q' && exc >= 0.55) { hype.big(); return; }
+      if (ctx.sacPiece && ctx.sacValue >= 2 && exc >= 0.6) { hype.big(); return; }
+      if (c && c.cls === 'brilliant' && exc >= 0.6) { hype.big(); return; }
+      if (c && c.cls === 'blunder' && exc < 0.4) { hype.thud(); return; }
+    } catch {}
   }
 
   /** plain-language reason for an illegal move (king safety, pins, check) */
@@ -2006,6 +2100,21 @@ export class ReviewController {
       for (let j = 0; j < this.cls.length; j++) this._updateMoveCell(j);
     }
 
+    // build the reasoning layers: the net learns this game's moments, the
+    // opponent model learns who's across the board
+    if (!aborted && !failed) {
+      $('apLabel').textContent = 'Reading the opponent…';
+      try {
+        this.oppModel = new OpponentModel(this.game).build(this.cls);
+      } catch { this.oppModel = null; }
+      try {
+        this.game.cls = this.cls;
+        this.nn = new NNCoach(this.game);
+        this.nn.gatherFacts();
+        this.nn.train();
+      } catch { this.nn = null; }
+    }
+
     this.running = false;
     $('btnAnalyze').disabled = false;
     $('analysisProgress').hidden = true;
@@ -2065,7 +2174,10 @@ export class ReviewController {
     setTimeout(() => {
       if (this._destroyed || this.running) return;
       if (document.body.dataset.screen !== 'review') return;
-      if (this.coach) this._coachSay(coachGreeting(this.game));
+      // a first-pass opponent model from rating alone, so the greeting
+      // already knows who you're up against
+      try { this.oppModel = new OpponentModel(this.game).build(this.cls); } catch {}
+      if (this.coach) this._coachSay(coachGreeting(this.game, this.oppModel));
       this._startAnalysis();
     }, 220);
   }

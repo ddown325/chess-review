@@ -1,14 +1,23 @@
 // coachbrain.js — the coach's mind. There are no recorded lines in here.
-// Every time the coach speaks, this module reads the position's real analysis
-// — Stockfish's eval before and after the move, the engine's best move and
-// line, material still on the board, hanging pieces, forks, the clock, the
-// player's own habits from old games — and assembles a fresh sentence out of
-// those numbers, in the voice of whichever personality is talking.
+// Every time the coach speaks, this module reads the position's real
+// analysis — Stockfish's eval before and after the move, the engine's best
+// move and line, material still on the board, hanging pieces, forks, the
+// clock, the player's own habits from old games — AND the two new layers:
+//
+//   nn      — the local net's read of the moment: excitement / severity /
+//              blame / teach (nncoach.js, trained in your browser on this
+//              game's own engine data)
+//   opp     — the opponent model (opponent.js): who's across the board,
+//              how they play, what they're about to do
+//
+// and assembles a fresh sentence out of those numbers, in the voice of
+// whichever personality is talking. Hype moments (queen sacs, brilliants,
+// smack-the-queen) come from the net's excitement output and pull the
+// loud lines.
 
 import { parseFen, attacksFrom, VAL } from './util.js';
 
 const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-const PIECE_PLURAL = { p: 'pawns', n: 'knights', b: 'bishops', r: 'rooks', q: 'queens', k: 'kings' };
 
 /* ---------- rng with per-move determinism + a little drift ---------- */
 function rng(seed) {
@@ -122,17 +131,6 @@ function forkTargets(board, square) {
     .slice(0, 2);
 }
 
-/** material balance in pawns from `color`'s perspective */
-function materialBalance(board, color) {
-  let w = 0, b = 0;
-  for (const sq of Object.keys(board)) {
-    const p = board[sq];
-    if (p.type === 'k') continue;
-    if (p.color === 'w') w += VAL[p.type]; else b += VAL[p.type];
-  }
-  return color === 'w' ? w - b : b - w;
-}
-
 function clockWords(sec) {
   if (sec == null) return null;
   if (sec >= 90) return 'over a minute and a half';
@@ -170,6 +168,45 @@ const MISS_WIN = (san, eng) => san
   ? `${eng} had the win starting with ${speakSan(san)}.`
   : `There was a win available here.`;
 
+/* ---------- hype moments ---------- */
+
+/**
+ * The loud moments. Fired when the net's excitement output clears a
+ * threshold AND the raw facts back it up (a real sac of that piece, a
+ * real queen capture, a real brilliant classification).
+ */
+function hypeLine(ctx, persona, nn) {
+  const H = persona.hype;
+  if (!H || !nn) return null;
+  const exc = nn.excitement;
+  if (exc < 0.55) return null;
+
+  // what piece was sacrificed, from the facts
+  const given = ctx.sacPiece;      // 'q' | 'r' | 'b' | 'n' | null (set by caller)
+  const sacVal = ctx.sacValue || 0;
+
+  if (ctx.mateDelivered) return null; // mate handled by its own pool
+
+  // you SMACKED their queen (took it while it was defended, big capture)
+  if (ctx.capturedQueen && exc >= 0.6) {
+    return pickOne(H.smackQueen);
+  }
+  // queen sac
+  if (given === 'q' && exc >= 0.6) return pickOne(H.queenSac);
+  // rook sac
+  if (given === 'r' && exc >= 0.55) return pickOne(H.rookSac);
+  // other piece sac / brilliant
+  if (ctx.cls === 'brilliant' && exc >= 0.65) return pickOne(H.brilliant);
+  if (sacVal >= 2 && exc >= 0.6) return pickOne(H.pieceSac);
+  // mate soon: engine sees forced mate for you after your move
+  if (ctx.mateSoon && exc >= 0.6) return pickOne(H.mateSoon);
+  // their stuff is hanging
+  if (ctx.theirStuffHanging && exc >= 0.55) return pickOne(H.hanging);
+  return null;
+}
+
+const pickOne = (pool) => (pool && pool.length ? pool[(Math.random() * pool.length) | 0] : null);
+
 /* ---------- the brain ---------- */
 
 /**
@@ -179,18 +216,32 @@ const MISS_WIN = (san, eng) => san
  *   evBefore/evAfter: {cpMover, mateMover}, bestSan, bestPvSans[]
  *   fenAfter, phase, capturedPieceName, isCheck, clockSpent
  *   book {san,count}, streakGoods, streakBads, counts
+ *   nn: the net's read {excitement, severity, blame, teach} (may be null)
+ *   opp: the opponent model (may be null)
+ *   sacPiece / sacValue: what the move gave up on purpose, if it was a sac
+ *   mateSoon, capturedQueen, theirStuffHanging: raw hype flags
  * Returns a string, or null when the moment doesn't deserve words.
  */
 export function comment(ctx, persona) {
   const r = rng((ctx.j || 0) * 31 + (ctx.san ? ctx.san.length : 0) * 17 + 7);
   const eng = persona.engineName;
   const P = persona.pools;
+  const nn = ctx.nn || null;
   const say = (pool) => pool[(Math.imul((ctx.j || 0) + 3, 2654435761) >>> 0) % pool.length];
+
+  // the hype layer gets first shot at the big moments
+  const hype = hypeLine(ctx, persona, nn);
+  if (hype) return hype;
 
   const opener = chance(r, 0.28) ? ` ${say(P.opener)}` : '';
   const interject = chance(r, 0.2) ? ` ${say(P.interject)}` : '';
   const hang = ctx.fenAfter ? hangingPiece(parseFen(ctx.fenAfter), ctx.color) : null;
   const swing = swingPhrase(ctx.evBefore, ctx.evAfter);
+
+  // opponent awareness: if the OPPONENT just blundered and this is our
+  // commentary window on it, mention them like a person, not a score
+  const oppBit = oppLine(ctx, persona, r);
+  if (oppBit) return oppBit;
 
   switch (ctx.cls) {
     case 'brilliant': {
@@ -257,6 +308,35 @@ export function comment(ctx, persona) {
     default:
       return ambient(ctx, persona, r);
   }
+}
+
+/**
+ * A line about the opponent as a player — fired on their big moments,
+ * from the model. This is what makes the coach sound like it's watching
+ * a person, not a board.
+ */
+function oppLine(ctx, persona, r) {
+  const E = persona.enemy;
+  const opp = ctx.opp;
+  if (!E || !opp || !opp.profile || !ctx.isUser) return null;
+  // this only fires when the ENEMY's move (the one we're stepping over)
+  // was notable — the review steps through both players' moves
+  if (ctx.color === (ctx.gameUserColor)) return null; // it's your move; handled above
+  // we're commenting on the OPPONENT'S move
+  const p = opp.profile;
+  const prevCls = ctx.oppPrevCls;
+  if (prevCls === 'blunder' && chance(r, 0.75)) {
+    return pickOne([E.blunderedNow(opp), E.blunderedNow(opp)]);
+  }
+  if (prevCls === 'tricky' && chance(r, 0.7)) {
+    return pickOne([E.trappedYou(opp)]);
+  }
+  // occasional scouting from the traits
+  const traits = opp.traits ? opp.traits() : [];
+  if (traits.length && chance(r, 0.08)) {
+    return pickOne(traits.map((t) => t.text + '.'));
+  }
+  return null;
 }
 
 /** quiet moves get quiet words — but something real gets noticed */

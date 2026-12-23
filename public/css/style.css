@@ -491,6 +491,14 @@ select:focus, input[type="text"]:focus { outline: 2px solid rgba(129, 182, 76, 0
 .coach-name { font-weight: 700; margin-right: 4px; color: var(--accent); }
 .coach-label { display: inline-flex; align-items: center; gap: 5px; }
 
+/* the hyped moments: the bar lights up with the crowd */
+.coach-bar.hyped {
+  background: linear-gradient(100deg, rgba(129, 182, 76, 0.28), rgba(240, 182, 74, 0.22));
+  border-color: rgba(240, 182, 74, 0.55);
+  box-shadow: 0 0 18px rgba(240, 182, 74, 0.18);
+}
+.coach-bar.hyped .coach-name { color: #f7ce6a; }
+
 /* speaking indicator — three little bars pulsing while the coach talks */
 .speak-bars {
   flex: 0 0 auto;
@@ -1844,6 +1852,7 @@ body[data-screen="review"] .footer { display: none; }
 
 /* ---------- responsive ---------- */
 
+/* tablets / small laptops: stack the side column under the board */
 @media (max-width: 1060px) {
   .review-layout { grid-template-columns: 1fr; }
   .review-side { max-height: none; }
@@ -1861,28 +1870,69 @@ body[data-screen="review"] .footer { display: none; }
   .hero-board-wrap { align-items: flex-start; }
 }
 
+/* phones: board takes the full viewport width, controls wrap cleanly */
 @media (max-width: 760px) {
   .games-controls { grid-template-columns: 1fr 1fr; }
   .control.grow { grid-column: 1 / -1; }
   .game-row { grid-template-columns: 70px 1fr 56px; }
   .gr-count, .gr-tags { display: none; }
   .lookup { flex-direction: column; }
+  .review-topbar { flex-wrap: wrap; gap: 8px; }
+  .review-actions { width: 100%; justify-content: space-between; }
+  .review-actions .btn { flex: 0 1 auto; }
   .board-col { width: 100%; }
-  .board-flex { width: 100%; }
+  .board-flex { width: 100%; max-width: none; flex-direction: row; }
+  /* keep the board a square that always fits: width = viewport - paddings */
+  .board-wrap { aspect-ratio: 1; }
+  .board {
+    width: 100%;
+    height: 100%;
+  }
+  .evalbar-wrap { width: 24px; }
+  .evalbar { width: 12px; min-height: 120px; }
+  .pbar-slot { width: calc(100% - 18px); }
+  .pbar { min-height: 40px; gap: 7px; padding: 3px 8px; }
+  .pb-clock { padding: 3px 8px; font-size: 12.5px; }
+  .pb-av { width: 28px; height: 28px; flex-basis: 28px; }
+  .pb-caps { max-width: 22%; overflow: hidden; }
+  .nav-controls { flex-wrap: wrap; justify-content: center; }
+  .nav-spacer { flex: 1 1 100%; height: 0; margin: 0; }
   .review-players { white-space: normal; }
   .ratings-row { grid-template-columns: 1fr 1fr; }
   .board-hint { display: none; }
   .topbar-note { display: none; }
-  .pb-name { max-width: 34%; }
+  .pb-name { max-width: 30%; }
+  .coach-picker-name { display: none; }
+  .coach-bar { font-size: 13px; }
   .f-line { justify-content: center; text-align: center; }
 }
 
+/* very small phones: everything trims to the bone */
 @media (max-width: 520px) {
   .move-list { grid-template-columns: 30px 1fr 1fr; }
-  .evalbar-wrap { width: 26px; }
-  .evalbar { width: 12px; }
-  .pbar { gap: 7px; padding: 4px 8px; }
-  .pb-av { width: 28px; height: 28px; flex-basis: 28px; }
+  .evalbar-wrap { width: 20px; }
+  .evalbar { width: 10px; }
+  .pbar { gap: 6px; padding: 3px 8px; }
+  .pb-av { width: 26px; height: 26px; flex-basis: 26px; }
+  .pb-cap { width: 13px; height: 13px; margin-left: -5px; }
+  .brand-name { font-size: 18px; }
+  .brand-sub { display: none; }
+  .hero-kicker { font-size: 11px; }
+  .hero h1 { font-size: clamp(28px, 8.5vw, 36px); }
+  .sub { font-size: 14.5px; }
+  .btn-lg { padding: 12px 18px; }
+  .nav-controls { gap: 5px; }
+  .nav-btn { width: 38px; height: 34px; }
+  .toggle { font-size: 10.5px; gap: 3px; padding: 4px 5px; }
+  .toggle input { width: 13px; height: 13px; }
+  .coach-bar { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .coach-av { display: none; }
+}
+
+/* landscape phones: put the panels beside the board when there's room */
+@media (max-width: 1060px) and (orientation: landscape) and (max-height: 560px) {
+  .review-layout { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
+  .board-flex { max-width: 560px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
