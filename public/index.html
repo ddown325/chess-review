@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kantasu Chess Review</title>
+  <meta name="author" content="Kantasu" />
+  <meta name="description" content="Free chess.com game review in your browser. Enter a username, open a game, and every move gets graded: blunders explained, missed mates pointed out, plus a coach that talks you through it." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='16' fill='%23312e2b'/%3E%3Ctext x='50' y='74' font-size='64' text-anchor='middle' fill='%2381b64c' font-family='serif'%3E%E2%99%9E%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-screen="landing">
+  <header class="topbar">
+    <a class="brand" href="https://github.com/ddown325" target="_blank" rel="noopener" title="built by ddown325 — this goes to my GitHub">
+      <img class="brand-mark" src="pieces/wN.svg" alt="" />
+      <span class="brand-name">Kantasu</span>
+      <span class="brand-sub">Chess Review</span>
+    </a>
+    <span class="topbar-note">chess.com game review · free · runs in your browser</span>
+  </header>
+
+  <main id="app">
+
+    <!-- ============ SCREEN 1 · LANDING ============ -->
+    <section id="screen-landing" class="screen">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="hero-kicker">in your browser · no account needed</p>
+          <h1>Review your games, move by move</h1>
+          <p class="sub">Type a username, open a game, and every move gets graded.
+            Blunders come with an explanation, missed mates get called out,
+            and a coach can talk you through the game out loud.</p>
+
+          <form id="usernameForm" class="lookup" autocomplete="off">
+            <div class="input-wrap">
+              <span class="input-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
+              </span>
+              <input id="usernameInput" type="text" placeholder="chess.com username or profile link" spellcheck="false" maxlength="120" />
+              <div id="suggestBox" class="suggest-box" hidden></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg" id="btnLoad">Find games</button>
+          </form>
+          <div id="recentPlayers" class="recent-players" hidden></div>
+          <p id="landingError" class="form-error" hidden></p>
+          <p class="try-demo">or <a href="#" id="demoLink">try the demo</a> (Morphy's Opera Game, 1858)</p>
+          <p class="try-players muted" id="tryPlayers">popular: <a data-u="hikaru">hikaru</a> · <a data-u="magnuscarlsen">magnuscarlsen</a> · <a data-u="gothamchess">gothamchess</a></p>
+        </div>
+        <div class="hero-board-wrap">
+          <div id="heroBoard" class="hero-board" aria-hidden="true"></div>
+          <p class="hero-caption">Final position: Morphy vs the Duke &amp; the Count, Paris 1858</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SCREEN 2 · GAME PICKER ============ -->
+    <section id="screen-games" class="screen" hidden>
+      <div class="games-layout">
+
+        <aside class="player-side">
+          <div id="playerCard" class="player-card">
+            <img id="playerAvatar" alt="" />
+            <div class="player-info">
+              <h2 id="playerName">—</h2>
+              <p id="playerMeta" class="muted">—</p>
+            </div>
+          </div>
+          <div id="ratingsRow" class="ratings-row"></div>
+          <button id="btnChangePlayer" class="btn btn-ghost btn-block">Look up another player</button>
+          <p class="side-note muted">Everything runs in the browser, nothing gets uploaded.</p>
+        </aside>
+
+        <div class="games-main">
+          <div class="games-controls">
+            <div class="control">
+              <label>Period</label>
+              <select id="monthSelect"></select>
+            </div>
+            <div class="control grow">
+              <label>Search opponent</label>
+              <input id="searchInput" type="text" placeholder="Filter by opponent or opening…" spellcheck="false" />
+            </div>
+            <div class="control">
+              <label>Sort</label>
+              <select id="sortSelect">
+                <option value="date">Newest</option>
+                <option value="result">Result</option>
+                <option value="rating">Opponent rating</option>
+                <option value="moves">Length</option>
+              </select>
+            </div>
+            <div class="control control-latest">
+              <label for="btnRefresh">Latest</label>
+              <button id="btnRefresh" class="icon-btn" type="button" title="Check chess.com for games that just finished">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="filter-strip">
+            <div class="chip-row" id="resChips"></div>
+            <div class="chip-row" id="tcChips"></div>
+          </div>
+
+          <div id="gamesState" class="games-state">
+            <div id="gamesSkeleton" class="skeleton-list"></div>
+            <div id="gamesError" class="state-box state-error" hidden></div>
+            <div id="gamesEmpty" class="state-box state-empty" hidden>No games in this period.</div>
+          </div>
+
+          <div id="gamesList" class="games-list" role="list"></div>
+          <div id="gamesLive" class="games-live" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>More months loading…</span>
+          </div>
+          <p id="gamesMeta" class="games-meta muted"></p>
+          <div id="gamesMore" class="games-more" hidden>
+            <button id="btnMoreGames" class="btn btn-ghost">Show more games</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SCREEN 3 · REVIEW ============ -->
+    <section id="screen-review" class="screen" hidden>
+
+      <div class="review-topbar">
+        <button id="btnBack" class="btn btn-ghost btn-back">← Games</button>
+        <div class="review-meta">
+          <div id="reviewPlayers" class="review-players"></div>
+          <div id="reviewSub" class="muted review-sub"></div>
+        </div>
+        <div class="review-actions">
+          <div class="coach-picker" id="coachPicker" title="Who talks you through the game">
+            <button type="button" id="coachPickerBtn" class="coach-picker-btn" aria-haspopup="menu" aria-expanded="false">
+              <span id="coachAvatarCur" class="coach-avatar">LR</span>
+              <span id="coachPickerName" class="coach-picker-name">Levy</span>
+              <svg viewBox="0 0 24 24" class="coach-chev" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="coachMenu" class="coach-menu" role="menu" hidden></div>
+          </div>
+          <select id="depthSelect" title="Analysis speed">
+            <option value="8" selected>Fast</option>
+            <option value="12">Standard</option>
+            <option value="16">Deep</option>
+          </select>
+          <button id="btnAnalyze" class="btn btn-primary">Analyze game</button>
+        </div>
+      </div>
+
+      <div class="review-layout">
+
+        <div class="board-zone">
+          <div class="board-flex">
+            <div class="evalbar-wrap">
+              <div class="evalbar"><div class="evalbar-white" id="evalBarWhite"></div><div class="evalbar-mid"></div></div>
+              <div class="evalbar-num" id="evalNum">–</div>
+            </div>
+            <div class="board-col">
+              <div class="pbar-slot" id="pbarTop"></div>
+              <div class="board-wrap" id="boardWrap"></div>
+              <div class="pbar-slot" id="pbarBottom"></div>
+            </div>
+          </div>
+
+          <div class="nav-controls">
+            <button class="nav-btn" id="btnFirst" title="Start (Home)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"/><path d="M18 6l-8 6 8 6"/></svg></button>
+            <button class="nav-btn" id="btnPrev" title="Previous move (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-7 6 7 6"/></svg></button>
+            <button class="nav-btn nav-play" id="btnPlay" title="Autoplay (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+            <button class="nav-btn" id="btnNext" title="Next move (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l7 6-7 6"/></svg></button>
+            <button class="nav-btn" id="btnLast" title="End (End)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"/><path d="M6 6l8 6-8 6"/></svg></button>
+            <span class="nav-spacer"></span>
+            <button class="nav-btn" id="btnFlip" title="Flip board (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 4l3 3-3 3"/><path d="M20 7H8"/><path d="M7 20l-3-3 3-3"/><path d="M4 17h12"/></svg></button>
+            <label class="toggle free-move-toggle" title="Move pieces freely to explore what-if lines">
+              <input type="checkbox" id="chkExplore" />
+              <span>Explore</span>
+            </label>
+            <label class="toggle" title="Engine answers your what-if moves automatically">
+              <input type="checkbox" id="chkAutoReply" />
+              <span>Enemy reply</span>
+            </label>
+            <label class="toggle" title="Also draw arrows for the engine's 2nd &amp; 3rd best moves">
+              <input type="checkbox" id="chkTopArrows" />
+              <span>Top arrows</span>
+            </label>
+            <label class="toggle" title="Move and capture sounds">
+              <input type="checkbox" id="chkSound" checked />
+              <span>Sounds</span>
+            </label>
+            <label class="toggle coach-toggle" title="Spoken coach: commentary on blunders, best moves and illegal tries">
+              <input type="checkbox" id="chkCoach" checked />
+              <span class="coach-label">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+                Coach voice
+              </span>
+            </label>
+          </div>
+          <p class="board-hint muted" id="boardHint">Click a piece to see where it can go and what it guards · ← → step through the game · F flips · E explore</p>
+          <div id="coachBar" class="coach-bar" hidden>
+            <span id="coachAv" class="coach-av"></span>
+            <p><b id="coachName" class="coach-name"></b><span id="coachText"></span></p>
+            <span class="speak-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div id="moveToast" class="move-toast" role="status"></div>
+        </div>
+
+        <aside class="review-side">
+
+          <div class="panel summary-panel" id="summaryPanel">
+            <h3 class="panel-title">Summary</h3>
+            <div id="summaryBody" class="summary-body">
+              <div class="muted summary-placeholder">Run <b>Analyze game</b> for the full review.</div>
+            </div>
+          </div>
+
+          <div class="panel moves-panel">
+            <h3 class="panel-title">Moves</h3>
+            <div id="analysisProgress" class="analysis-progress" hidden>
+              <div class="ap-row"><span id="apLabel">Analyzing…</span><button id="btnCancelAnalysis" class="btn btn-ghost btn-xs">Stop</button></div>
+              <div class="ap-bar"><div id="apFill"></div></div>
+            </div>
+            <div id="moveList" class="move-list"></div>
+          </div>
+
+          <div class="panel graph-panel">
+            <h3 class="panel-title">Evaluation <span class="muted" id="graphCaption"></span></h3>
+            <div class="graph-wrap" id="graphWrap">
+              <svg id="evalGraph" preserveAspectRatio="none"></svg>
+              <div class="graph-empty" id="graphEmpty">The eval graph appears after analysis</div>
+              <div class="graph-tooltip" id="graphTooltip" hidden></div>
+            </div>
+          </div>
+
+          <div class="panel engine-panel">
+            <h3 class="panel-title" id="engineTitle">Engine</h3>
+            <div id="engineBody" class="engine-body muted">Pick a move to see its analysis.</div>
+          </div>
+
+        </aside>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- new-games toast: shows up when games finished on chess.com while this
+       tab is open, or when a fresh check pulls them in -->
+  <div id="freshToast" class="fresh-toast" role="status" aria-live="polite"></div>
+
+  <!-- Attribution: chess piece set by C. M. L. Burnett (CC BY-SA 3.0, via lichess);
+       engine and data-source credits are kept in the repository README. -->
+  <footer class="footer">
+    <p class="f-line">
+      <a class="f-brand" href="https://github.com/ddown325" target="_blank" rel="noopener">Kantasu</a>
+      <span class="f-tag">chess.com game review</span>
+      <span class="f-copy">© 2026</span>
+    </p>
+  </footer>
+
+  <noscript><div class="noscript">This site needs JavaScript to work.</div></noscript>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

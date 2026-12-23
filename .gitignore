@@ -1,0 +1,12 @@
+# runtime
+server.log
+*.log
+
+# dependencies
+node_modules/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
