@@ -12,12 +12,13 @@ import {
 } from './analysis.js';
 
 import {
-  greeting as coachGreeting, setCoachId, getCoachId, getPersona, COACHES, voiceParams,
+  greeting as coachGreeting, setCoachId, getCoachId, getPersona, COACHES, voiceParams, pickLine,
 } from './coaches.js';
 import { comment as coachComment, summary as coachSummary } from './coachbrain.js';
 import { NNCoach } from './nncoach.js';
 import { OpponentModel } from './opponent.js';
 import { hype } from './hype.js';
+import * as voice from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const PIMG = (color, type) => `pieces/${color}${type.toUpperCase()}.svg`;
@@ -179,7 +180,7 @@ export class ReviewController {
         this.coach = e.target.checked;
         localStorage.setItem('cr-coach', this.coach ? '1' : '0');
         if (this.coach) this._coachSay(coachGreeting(this.game, this.oppModel));
-        else { try { window.speechSynthesis.cancel(); } catch {} }
+        else { voice.stopSpeaking(); }
       }],
       ['chkSound', 'change', (e) => {
         sound.set(e.target.checked);
@@ -199,6 +200,7 @@ export class ReviewController {
     const chkHype = $('chkHype');
     if (chkHype) chkHype.checked = hype.enabled;
     try { if ('speechSynthesis' in window) window.speechSynthesis.getVoices(); } catch {}
+    voice.onVoicesReady(() => {}); // warm the voice list + picker
 
     this._keyHandler = (e) => this._key(e);
     document.addEventListener('keydown', this._keyHandler);
@@ -257,6 +259,7 @@ export class ReviewController {
       });
       menu.appendChild(row);
     }
+    menu.appendChild(this._buildVoiceSection());
     const note = document.createElement('p');
     note.className = 'coach-menu-note';
     note.textContent = 'Impressions done in your browser — not the real people, not their audio.';
@@ -278,6 +281,115 @@ export class ReviewController {
       this._closeCoachMenu();
     };
     document.addEventListener('pointerdown', this._coachMenuDismiss);
+  }
+
+  /* the voice panel inside the coach menu: voice list, preview, and the
+   * ElevenLabs BYOK toggle */
+  _buildVoiceSection() {
+    const wrap = document.createElement('div');
+    wrap.className = 'voice-section';
+    const head = document.createElement('p');
+    head.className = 'voice-head';
+    head.textContent = 'Voice';
+    wrap.appendChild(head);
+
+    const row = document.createElement('div');
+    row.className = 'voice-row';
+
+    // voice dropdown (browser voices, best first)
+    const sel = document.createElement('select');
+    sel.className = 'voice-select';
+    sel.title = 'Which voice this coach uses';
+    const auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'Auto (best available)';
+    sel.appendChild(auto);
+    row.appendChild(sel);
+
+    // preview button
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'btn btn-ghost btn-xs voice-preview';
+    prev.textContent = '▶';
+    prev.title = 'Preview this coach\'s voice';
+    row.appendChild(prev);
+    wrap.appendChild(row);
+
+    const fill = () => {
+      const vs = voice.availableVoices();
+      const cur = getCoachId();
+      const assigned = voice.getCoachVoice(cur)?.name || '';
+      while (sel.options.length > 1) sel.remove(1);
+      for (const v of vs) {
+        const o = document.createElement('option');
+        o.value = v.name;
+        o.textContent = `${v.name} (${v.lang})`;
+        sel.appendChild(o);
+      }
+      sel.value = assigned && [...sel.options].some(o => o.value === assigned) ? assigned : '';
+      const vp = voiceParams();
+      prev.onclick = (e) => {
+        e.stopPropagation();
+        const p = getPersona();
+        voice.preview(sel.value || undefined, p.greeting(this.game, this.oppModel), vp.rate, vp.pitch);
+      };
+    };
+    fill();
+    voice.onVoicesReady(fill);
+    sel.addEventListener('change', () => voice.setCoachVoice(getCoachId(), sel.value));
+    sel.addEventListener('click', (e) => e.stopPropagation());
+
+    // ElevenLabs BYOK
+    const elRow = document.createElement('div');
+    elRow.className = 'voice-el';
+    const elBtn = document.createElement('button');
+    elBtn.type = 'button';
+    elBtn.className = 'btn btn-ghost btn-xs voice-el-btn';
+    const paintElBtn = () => {
+      elBtn.textContent = voice.elMode() ? 'ElevenLabs: on' : 'ElevenLabs: off';
+      elBtn.title = 'Use your own ElevenLabs key & voices (stored only in this browser)';
+      elBtn.classList.toggle('on', voice.elMode());
+    };
+    paintElBtn();
+    elBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (voice.elMode()) {
+        voice.elSetMode('browser');
+        paintElBtn();
+        return;
+      }
+      const k = voice.elKey();
+      const asked = prompt(
+        'ElevenLabs API key (stays in this browser, only ever sent to elevenlabs.io):',
+        k || ''
+      );
+      if (asked == null) return;
+      voice.elSetKey(asked.trim());
+      if (!voice.elKey()) { voice.elSetMode('browser'); paintElBtn(); return; }
+      const voices = await voice.elFetchVoices();
+      if (!voices.length) {
+        alert('That key did not work or has no voices. Check it and try again.');
+        voice.elSetMode('browser');
+      } else {
+        voice.elSetMode('eleven');
+        // default each coach to a distinct ElevenLabs voice if unassigned
+        const ids = voices.map(v => v.id);
+        COACHES.forEach((c, i) => {
+          if (!voice.getCoachElVoice(c.id)) voice.setCoachElVoice(c.id, ids[i % ids.length]);
+        });
+      }
+      elBtn.classList.toggle('on', voice.elMode());
+      paintElBtn();
+    });
+    elRow.appendChild(elBtn);
+
+    const elHint = document.createElement('span');
+    elHint.className = 'voice-el-hint';
+    elHint.textContent = 'own key, own voices';
+    elRow.appendChild(elHint);
+    wrap.appendChild(elRow);
+
+    return wrap;
   }
 
   _closeCoachMenu() {
@@ -1340,37 +1452,17 @@ export class ReviewController {
   }
 
   _speak(text, opts = {}) {
-    if (!this.coach || !text || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      const vp = voiceParams();
-      const vs = window.speechSynthesis.getVoices() || [];
-      const en = (x) => /^en[-_]/i.test(x.lang);
-      // each persona walks its own preference list down the available voices
-      let v = null;
-      for (const re of (vp.hints || [])) {
-        v = vs.find(x => en(x) && re.test(x.name));
-        if (v) break;
-      }
-      if (!v) v = vs.find(x => en(x) && /google|natural|neural|premium|enhanced/i.test(x.name)) || vs.find(en);
-      if (v) u.voice = v;
-      // hyped delivery: faster, higher, louder — like the chess.com hype voice
-      if (opts.hyped) {
-        u.rate = Math.min(1.45, vp.rate * 1.18);
-        u.pitch = Math.min(2, vp.pitch * 1.22);
-        u.volume = 1;
-      } else {
-        u.rate = vp.rate;
-        u.pitch = vp.pitch;
-      }
-      const bar = $('coachBar');
-      u.onstart = () => bar?.classList.add('speaking');
-      const off = () => bar?.classList.remove('speaking');
-      u.onend = off;
-      u.onerror = off;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    if (!this.coach || !text) return;
+    const vp = voiceParams();
+    voice.speak(text, {
+      coachId: getCoachId(),
+      rate: vp.rate,
+      pitch: vp.pitch,
+      hints: vp.hints,
+      hyped: !!opts.hyped,
+      onstart: () => $('coachBar')?.classList.add('speaking'),
+      onend: () => $('coachBar')?.classList.remove('speaking'),
+    });
   }
 
   /* what the player usually plays at the position before move j */
@@ -1465,6 +1557,25 @@ export class ReviewController {
       }
     }
 
+    // after an ENEMY move, are they threatening one of your big pieces?
+    // (their move done; now it's your turn and their best line hits you)
+    let theirThreat = false;
+    if (evAfter && evAfter.pv && evAfter.pv.length && mv.color !== (g.userColor || 'w') && !g.positions[j + 1]?.over) {
+      const board = g.positions[j + 1] ? parseFen(g.positions[j + 1].fen) : null;
+      if (board) {
+        const to = evAfter.pv[0].slice(2, 4);
+        const tgt = board[to];
+        if (tgt && tgt.color === (g.userColor || 'w') && VAL[tgt.type] >= 3) theirThreat = true;
+      }
+    }
+
+    // did this ENEMY move spring a trap on you? (your reply got flagged
+    // 'Fell into trap' on the move right after)
+    let springTrap = false;
+    if (mv.color !== (g.userColor || 'w') && this.cls[j + 1]) {
+      springTrap = (this.cls[j + 1].tags || []).includes('Fell into trap');
+    }
+
     return {
       j,
       san: mv.san,
@@ -1491,12 +1602,13 @@ export class ReviewController {
       nn,
       opp,
       gameUserColor: g.userColor,
-      oppPrevCls: j >= 1 ? (this.cls[j - 1] ? this.cls[j - 1].cls : null) : null,
       sacPiece,
       sacValue,
       mateSoon,
       capturedQueen,
       theirStuffHanging,
+      theirThreat,
+      springTrap,
     };
   }
 
@@ -1520,8 +1632,15 @@ export class ReviewController {
     if (!ctx) return;
     const nn = ctx.nn;
     const exc = nn ? nn.excitement : 0;
+    const isUser = mv.color === (this.game.userColor || 'w');
     try {
       if (mv.san.endsWith('#')) { hype.mate(); return; }
+      if (!isUser) {
+        // THEIR moments: the only crowd sound we give them is the "oooh"
+        // when they crack — never our roar, never our sting
+        if ((c && (c.cls === 'blunder' || c.cls === 'miss'))) { hype.enemyCrack(); return; }
+        return;
+      }
       if (ctx.capturedQueen && exc >= 0.55) { hype.ohOhOh(); return; }
       if (ctx.sacPiece === 'q' && exc >= 0.55) { hype.big(); return; }
       if (ctx.sacPiece && ctx.sacValue >= 2 && exc >= 0.6) { hype.big(); return; }
@@ -1704,7 +1823,8 @@ export class ReviewController {
 
     if (this.coach && ['blunder', 'mistake', 'inaccuracy'].includes(grade)) {
       const P = getPersona().pools;
-      const rxn = grade === 'blunder' ? P.blunder[0] : grade === 'mistake' ? P.mistake[0] : P.inaccuracy[0];
+      const pool = grade === 'blunder' ? P.blunder : grade === 'mistake' ? P.mistake : P.inaccuracy;
+      const rxn = pickLine(pool, 'explore-' + grade, (Math.random() * 1e9) | 0) || pool[0];
       const pawnBit = pawnDrop >= 0.3 ? ` — about ${pawnDrop.toFixed(1)} pawns gone` : '';
       this._coachSay(`${rxn} That one costs you${pawnBit}.${bestSan ? ` ${bestSan} was the move.` : ''}`);
     }

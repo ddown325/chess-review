@@ -203,4 +203,38 @@ export const hype = {
     if (!c) return;
     thud(c, c.currentTime + 0.02);
   },
+
+  /** the OPPONENT cracked — a rising crowd "oooh", our moment */
+  enemyCrack() {
+    const c = ok();
+    if (!c) return;
+    const t = c.currentTime + 0.02;
+    // rising "oooh": bandpass sweep up then down, longer than a roar
+    const src = c.createBufferSource();
+    src.buffer = noiseBuffer(c, 1.6);
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(300, t);
+    bp.frequency.linearRampToValueAtTime(800, t + 0.5);
+    bp.frequency.linearRampToValueAtTime(350, t + 1.4);
+    bp.Q.value = 1.1;
+    const g = env(c, t, 0.25, 0.5, 1.2);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t);
+    src.stop(t + 1.7);
+    // a couple of bright "ha!" stabs on top
+    [0.15, 0.42].forEach((off, i) => {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(520 - i * 60, t + off);
+      o.frequency.exponentialRampToValueAtTime(180, t + off + 0.28);
+      const g2 = env(c, t + off, 0.012, 0.09, 0.26);
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1600;
+      o.connect(lp).connect(g2).connect(master);
+      o.start(t + off);
+      o.stop(t + off + 0.32);
+    });
+  },
 };

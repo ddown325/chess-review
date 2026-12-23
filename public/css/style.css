@@ -620,6 +620,48 @@ select:focus, input[type="text"]:focus { outline: 2px solid rgba(129, 182, 76, 0
   color: var(--faint);
 }
 
+/* voice settings inside the coach menu */
+.voice-section {
+  margin: 6px 4px 2px;
+  padding: 8px 6px 6px;
+  border-top: 1px solid var(--border);
+}
+.voice-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 0 0 6px;
+}
+.voice-row { display: flex; gap: 6px; align-items: center; }
+.voice-select {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.voice-select:focus { outline: 1px solid var(--accent); }
+.voice-preview {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.voice-el {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.voice-el-btn { font-size: 11.5px; padding: 5px 9px; }
+.voice-el-btn.on { color: var(--accent); box-shadow: inset 0 0 0 1px rgba(129, 182, 76, 0.5); }
+.voice-el-hint { font-size: 10.5px; color: var(--faint); }
+
 .board-zone { position: relative; }
 
 .move-toast {
